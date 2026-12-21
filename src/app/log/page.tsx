@@ -51,19 +51,40 @@ export default function LogPage() {
 
   const isToday = selectedDate === getToday();
 
+  // Bumped on every load and every save, so a background refresh that started
+  // earlier can never overwrite newer data (another date, or a meal just saved).
+  const loadSeq = useRef(0);
+
   const loadRecord = useCallback(async () => {
     if (!user) return;
+    const seq = ++loadSeq.current;
+    const current = () => loadSeq.current === seq;
     setLoading(true);
-    const rec = await getDailyRecord(user.uid, selectedDate);
-    setRecord(rec);
-    if (rec.weight == null) {
-      const prev = await getLastRecordedWeight(user.uid, selectedDate);
-      setLastWeight(prev);
-    } else {
-      setLastWeight(undefined);
-    }
-    setLoading(false);
+    setLastWeight(undefined);
+
+    const applyLastWeight = (w: number | undefined) => { if (current()) setLastWeight(w); };
+    const applyRecord = (rec: DailyRecord) => {
+      if (!current()) return;
+      setRecord(rec);
+      // The 90-day lookback for the previous weight no longer blocks the screen
+      if (rec.weight == null) {
+        getLastRecordedWeight(user.uid, selectedDate, applyLastWeight).then(applyLastWeight).catch(() => {});
+      } else {
+        setLastWeight(undefined);
+      }
+    };
+
+    // Cached record renders immediately; the server copy updates it when it arrives
+    const rec = await getDailyRecord(user.uid, selectedDate, applyRecord);
+    applyRecord(rec);
+    if (current()) setLoading(false);
   }, [user, selectedDate]);
+
+  // Records returned by a write are authoritative: drop any refresh still in flight
+  const applySaved = (updated: DailyRecord) => {
+    loadSeq.current++;
+    setRecord(updated);
+  };
 
   useEffect(() => { loadRecord(); }, [loadRecord]);
 
@@ -71,24 +92,24 @@ export default function LogPage() {
 
   const handleSaveWeight = async (w: number) => {
     const updated = await setWeight(user.uid, selectedDate, w);
-    setRecord(updated);
+    applySaved(updated);
   };
 
   const handleSaveMeal = async (meal: MealEntry) => {
     if (editingMeal) {
       const updated = await updateMeal(user.uid, selectedDate, meal);
-      setRecord(updated);
+      applySaved(updated);
       setEditingMeal(null);
     } else {
       const updated = await addMeal(user.uid, selectedDate, meal);
-      setRecord(updated);
+      applySaved(updated);
     }
   };
 
   const handleDeleteMeal = async (mealId: string) => {
     if (!confirm(t('log.deleteConfirm'))) return;
     const updated = await deleteMeal(user.uid, selectedDate, mealId);
-    setRecord(updated);
+    applySaved(updated);
   };
 
   if (loading) {

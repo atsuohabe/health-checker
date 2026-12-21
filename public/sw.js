@@ -1,4 +1,7 @@
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
+
+// How long a page load waits on the network before showing the cached copy
+const NETWORK_TIMEOUT_MS = 3000;
 const CACHE_NAME = `caltrack-${CACHE_VERSION}`;
 
 // Only precache truly static files, NOT Next.js pages
@@ -54,16 +57,30 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Pages and data: network-first so new versions show up right away, cache as offline fallback
+  // Pages and data: network-first so new versions show up right away. On a slow
+  // connection, fall back to the cached copy after NETWORK_TIMEOUT_MS instead of
+  // leaving a blank screen (the network response still refreshes the cache).
+  const network = fetch(request).then((response) => {
+    if (response.ok) {
+      const clone = response.clone();
+      caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+    }
+    return response;
+  });
   event.respondWith(
-    fetch(request)
-      .then((response) => {
-        if (response.ok) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-        }
-        return response;
-      })
-      .catch(() => caches.match(request))
+    new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (res) => { if (!settled && res) { settled = true; resolve(res); } };
+      const timer = setTimeout(() => caches.match(request).then(finish), NETWORK_TIMEOUT_MS);
+      network
+        .then((res) => { clearTimeout(timer); finish(res); })
+        .catch(() => {
+          clearTimeout(timer);
+          caches.match(request).then((cached) => {
+            if (cached) finish(cached);
+            else if (!settled) { settled = true; reject(new Error('offline')); }
+          });
+        });
+    })
   );
 });

@@ -30,18 +30,22 @@ export default function HistoryPage() {
   const [weekOffset, setWeekOffset] = useState(0);
   const [records, setRecords] = useState<DailyRecord[]>([]);
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Which week the shown records belong to; while it differs from weekOffset we're loading
+  const [loadedOffset, setLoadedOffset] = useState<number | null>(null);
+  const loading = loadedOffset !== weekOffset;
 
   useEffect(() => {
     if (!user) return;
-    const load = async () => {
-      setLoading(true);
-      const { start, end } = getWeekRange(weekOffset);
-      const recs = await getRecordsInRange(user.uid, start, end);
+    let active = true;
+    const { start, end } = getWeekRange(weekOffset);
+    const apply = (recs: DailyRecord[]) => {
+      if (!active) return;
       setRecords(recs);
-      setLoading(false);
+      setLoadedOffset(weekOffset);
     };
-    load();
+    // Cached data renders immediately; the server copy updates it when it arrives
+    getRecordsInRange(user.uid, start, end, apply).then(apply);
+    return () => { active = false; };
   }, [user, weekOffset]);
 
   if (!user) return null;

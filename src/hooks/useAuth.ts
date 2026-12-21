@@ -47,7 +47,10 @@ export function useAuthProvider(): AuthState {
     const unsubscribe = onAuthStateChanged(auth, async (u) => {
       setUser(u);
       if (u) {
-        const p = await getUserProfile(u.uid);
+        // Show the cached profile right away; the server copy replaces it when it arrives
+        const p = await getUserProfile(u.uid, fresh => {
+          if (getFirebaseAuth().currentUser?.uid === u.uid) setProfile(fresh);
+        });
         setProfile(p);
       } else {
         setProfile(null);

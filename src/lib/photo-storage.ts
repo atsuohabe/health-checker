@@ -2,7 +2,20 @@ const DB_NAME = 'health-checker-photos';
 const STORE_NAME = 'photos';
 const DB_VERSION = 1;
 
+// Opened once and shared: every MealCard used to open its own connection.
+let dbPromise: Promise<IDBDatabase> | null = null;
+
 function openDB(): Promise<IDBDatabase> {
+  if (!dbPromise) {
+    dbPromise = openDBOnce().catch(err => {
+      dbPromise = null;
+      throw err;
+    });
+  }
+  return dbPromise;
+}
+
+function openDBOnce(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {

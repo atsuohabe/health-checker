@@ -39,15 +39,17 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!user) return;
-    const load = async () => {
-      const today = getToday();
-      const rangeRecs = await getRecordsInRange(user.uid, getDateNDaysAgo(chartDays), today);
-      const todayRec = rangeRecs.find(r => r.date === today) || { date: today, meals: [] };
-      setTodayRecord(todayRec);
+    let active = true;
+    const today = getToday();
+    const apply = (rangeRecs: DailyRecord[]) => {
+      if (!active) return;
+      setTodayRecord(rangeRecs.find(r => r.date === today) || { date: today, meals: [] });
       setRecords(rangeRecs);
       setLoading(false);
     };
-    load();
+    // Cached data renders immediately; the server copy updates it when it arrives
+    getRecordsInRange(user.uid, getDateNDaysAgo(chartDays), today, apply).then(apply);
+    return () => { active = false; };
   }, [user, chartDays]);
 
   if (!user || !profile) return null;
